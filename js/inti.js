@@ -2,7 +2,7 @@
  * lapisan data SWR + batch + prefetch (pola gas-scale-turbo2), sesi, router instan, dan komponen UI (toast, modal, panel). */
 'use strict';
 var CFG = window.CONFIG || {};
-var APP_VERSI = '1.0.2';
+var APP_VERSI = '1.0.3';
 
 /* ====================== UTILITAS ====================== */
 function $(s, r) { return (r || document).querySelector(s); }
@@ -265,7 +265,19 @@ var Toast = {
     setTimeout(tutup, o.durasi || (o.aksi ? 9000 : jenis === 'galat' ? 6000 : 3500));
     return el;
   },
-  galat: function (er) { this.tampil((er && er.message) || 'Terjadi kesalahan.', 'galat'); }
+  galat: function (er) { this.tampil((er && er.message) || 'Terjadi kesalahan.', 'galat'); },
+  /* Notifikasi yang tampil SELAMA proses berjalan (mis. "Menghapus…"), lalu diganti hasilnya. */
+  proses: function (pesan) {
+    var wadah = $('#toasts'), el = document.createElement('div');
+    el.className = 'toast info'; el.setAttribute('role', 'status');
+    el.innerHTML = ikon('loader-circle', 'putar') + '<span class="t">' + esc(pesan) + '</span>';
+    wadah.appendChild(el);
+    var hapus = function () { if (el.parentNode) el.parentNode.removeChild(el); }, aman = setTimeout(hapus, 90000);
+    return {
+      selesai: function (p, jenis, o) { clearTimeout(aman); hapus(); return Toast.tampil(p, jenis || 'sukses', o); },
+      gagal: function (er) { clearTimeout(aman); hapus(); Toast.galat(er); }
+    };
+  }
 };
 
 var Modal = {

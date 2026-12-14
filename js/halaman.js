@@ -16,7 +16,8 @@ function teksBerlaku(a) {
   return 'Berlaku terus';
 }
 function urungkanBatch(batchId, setelah) {
-  T('jadwal.batalBatch', { batchId: batchId }).then(function (r) { Toast.tampil(r.pesan, 'sukses'); if (setelah) setelah(); else Router.muatUlang(); }, Toast.galat.bind(Toast));
+  var pr = Toast.proses('Mengurungkan…');
+  T('jadwal.batalBatch', { batchId: batchId }).then(function (r) { pr.selesai(r.pesan, 'sukses'); if (setelah) setelah(); else Router.muatUlang(); }, function (er) { pr.gagal(er); });
 }
 
 /* ====================== DASHBOARD ====================== */
@@ -267,10 +268,11 @@ Router.daftar('jadwal', {
   muat: function (q) { return [['jadwal.hari', { tanggal: q.tanggal || Waktu.hariIni() }], ['audio.list', {}]]; },
   render: function (ctx) {
     var tgl = ctx.q.tanggal || Waktu.hariIni(), self = this;
+    var pil = HST.jadwalPilih;
+    if (!pil || pil.tgl !== tgl) pil = HST.jadwalPilih = { tgl: tgl, aktif: false, ids: {}, terakhir: null };
     return Promise.all(this.muat(ctx.q).map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
       if (ctx.basi()) return;
       var data = h[0], audio = h[1], hari = Waktu.hariIni(), w = Waktu.wib(), slot = data.slot;
-      // tetangga untuk cek "durasi melebihi jeda" & penanda berikutnya
       var berikutId = null;
       if (tgl === hari) for (var i = 0; i < slot.length; i++) { if (slot[i].audioStatus === 'Aktif' && keMenit(slot[i].jam) * 60 > w.dtk) { berikutId = slot[i].id; break; } }
       var lewat = function (s) { return tgl < hari || (tgl === hari && keMenit(s.jam) * 60 + 59 < w.dtk); };
@@ -280,10 +282,15 @@ Router.daftar('jadwal', {
       var jamMin = Math.min(keMenit(data.jamBuka || '08:00'), slot.length ? keMenit(slot[0].jam) : 1e9);
       var jamMax = Math.max(keMenit(data.jamTutup || '21:00'), slot.length ? keMenit(slot[slot.length - 1].jam) : 0);
       var perJam = {}; slot.forEach(function (s) { var j = s.jam.slice(0, 2); (perJam[j] = perJam[j] || []).push(s); });
+      var petaSlot = {}, urutId = slot.map(function (s) { return s.id; });
+      slot.forEach(function (s) { petaSlot[s.id] = s; });
+      Object.keys(pil.ids).forEach(function (id) { if (!petaSlot[id]) delete pil.ids[id]; });     // yang sudah terhapus keluar dari pilihan
+      data.dibatalkan.forEach(function (s) { petaSlot[s.id] = s; });
       var baris = function (s) {
-        var bad = s.audioStatus !== 'Aktif', kls = 'tl-slot ' + kelasKategori(s.kategori) + (bad ? ' galat' : lewat(s) ? ' lewat' : s.id === berikutId ? ' berikut' : '');
+        var bad = s.audioStatus !== 'Aktif', kls = 'tl-slot ' + kelasKategori(s.kategori) + (bad ? ' galat' : lewat(s) ? ' lewat' : s.id === berikutId ? ' berikut' : '') + (pil.ids[s.id] ? ' dipilih' : '');
         return '<div class="' + kls + '" data-id="' + esc(s.id) + '">' +
-          (lewat(s) && !bad ? '<span class="cek-lewat">' + ikon('circle-check') + '</span>' : '') +
+          (pil.aktif ? '<input type="checkbox" class="cek" data-cek' + (pil.ids[s.id] ? ' checked' : '') + ' aria-label="Pilih slot ' + esc(s.jam) + '">'
+            : lewat(s) && !bad ? '<span class="cek-lewat">' + ikon('circle-check') + '</span>' : '') +
           (s.id === berikutId ? '<span class="pill teal-isi">Berikutnya</span>' : '') +
           '<span class="waktu">' + esc(s.jam) + '</span><div class="jdl"><span class="t">' + esc(s.judul) + '</span>' +
           (bad ? '<span class="tanda merah">' + ikon('circle-alert') + 'Audio ' + esc(s.audioStatus.toLowerCase()) + ' — akan dilewati</span>'
@@ -296,8 +303,10 @@ Router.daftar('jadwal', {
       var tl = '';
       for (var jm = Math.floor(jamMin / 60); jm <= Math.floor(jamMax / 60); jm++) {
         var key = ('0' + jm).slice(-2), isi = perJam[key];
-        tl += '<div class="tl-jam"><div class="tl-label">' + key + ':00</div><div>' + (isi ? isi.map(baris).join('') : '<div class="tl-kosong">Tidak ada slot terjadwal pada jam ini</div>') + '</div></div>';
+        tl += '<div class="tl-jam">' + (pil.aktif && isi ? '<label class="tl-label pilih-jam"><input type="checkbox" class="cek" data-cek-jam="' + key + '" aria-label="Pilih semua slot jam ' + key + '">' + key + ':00</label>'
+          : '<div class="tl-label">' + key + ':00</div>') + '<div>' + (isi ? isi.map(baris).join('') : '<div class="tl-kosong">Tidak ada slot terjadwal pada jam ini</div>') + '</div></div>';
       }
+      var adaNanti = slot.some(function (s) { return !lewat(s); });
       ctx.el.innerHTML = '<div class="kartu" style="padding:16px 20px"><div class="alat">' +
         '<div class="navtgl"><button type="button" data-aksi="geser" data-n="-1" aria-label="Hari sebelumnya">' + ikon('chevron-left') + '</button>' +
         '<label>' + ikon('calendar') + '<span>' + esc(fmtTgl(tgl)) + '</span><input type="date" value="' + tgl + '" data-tgl aria-label="Pilih tanggal"></label>' +
@@ -305,8 +314,14 @@ Router.daftar('jadwal', {
         (tgl !== hari ? '<button class="btn hantu" type="button" data-aksi="hariini">Hari ini</button>' : '<span class="pill teal">Hari ini</span>') +
         '<div class="alat dorong"><a class="btn" href="#/rotasi?dari=' + tgl + '">' + ikon('refresh-cw') + 'Generator Rotasi</a>' +
         '<a class="btn" href="#/salin?sumber=' + tgl + '">' + ikon('copy') + 'Salin Jadwal</a>' +
+        (slot.length ? '<button class="btn' + (pil.aktif ? ' garis-primer' : '') + '" type="button" data-aksi="modePilih" aria-pressed="' + pil.aktif + '">' + ikon('list-checks') + (pil.aktif ? 'Selesai memilih' : 'Pilih') + '</button>' : '') +
         '<button class="btn primer" type="button" data-aksi="tambah">' + ikon('plus') + 'Tambah Slot</button></div></div></div>' +
-        (slot.length ? '<div class="kartu timeline">' + tl + '</div>' +
+        (pil.aktif ? '<div class="bar-pilih" role="toolbar" aria-label="Tindakan untuk slot terpilih"><label><input type="checkbox" class="cek" data-cek-semua> Pilih semua</label>' +
+          (adaNanti && tgl >= hari ? '<button class="btn hantu kecil" type="button" data-aksi="pilihNanti">Pilih yang belum diputar</button>' : '') +
+          '<span class="muted" data-jml></span><div class="alat dorong"><button class="btn hantu abu kecil" type="button" data-aksi="modePilih">Batal</button>' +
+          '<button class="btn bahaya kecil" type="button" data-aksi="hapusPilih" disabled></button></div></div>' +
+          '<div class="bantuan" style="margin-top:-8px">Klik baris untuk memilih. Tahan <b>Shift</b> lalu klik baris lain untuk memilih satu rentang.</div>' : '') +
+        (slot.length ? '<div class="kartu timeline' + (pil.aktif ? ' mode-pilih' : '') + '">' + tl + '</div>' +
           '<div class="alat"><span class="muted kecil">' + slot.length + ' slot aktif · ' + aktifUrut.length + ' akan diputar</span>' +
           '<button class="btn hantu merah kecil dorong" type="button" data-aksi="kosongkan">' + ikon('eraser', 'kecil') + 'Kosongkan tanggal ini</button></div>'
           : '<div class="kartu">' + kosong('kalender', 'Belum ada jadwal untuk tanggal ini', 'Buat jadwal berulang otomatis dengan Generator Rotasi, salin dari hari lain, atau tambahkan slot satu per satu.',
@@ -316,33 +331,103 @@ Router.daftar('jadwal', {
             return '<div class="baris-batal" data-id="' + esc(s.id) + '"><span class="tab-num">' + esc(s.jam) + '</span><span class="t">' + esc(s.judul) + '</span>' +
               (slot.some(function (x) { return x.jam === s.jam; }) ? '<span class="kecil">jam sudah terisi</span>' : '<button class="btn hantu kecil" type="button" data-aksi="pulihkan">' + ikon('rotate-ccw', 'kecil') + 'Pulihkan</button>') + '</div>';
           }).join('') + '</details>' : '');
-      var petaSlot = {}; slot.forEach(function (s) { petaSlot[s.id] = s; }); data.dibatalkan.forEach(function (s) { petaSlot[s.id] = s; });
       var idDari = function (t) { return t.closest('[data-id]').getAttribute('data-id'); };
+      var baru = function () { Router.muatUlang(); };
+      /* ---------- pilihan ---------- */
+      var atur = function (id, on) { if (on) pil.ids[id] = 1; else delete pil.ids[id]; };
+      var segarPilih = function () {
+        var n = Object.keys(pil.ids).length;
+        $$('.tl-slot[data-id]', ctx.el).forEach(function (r) { var on = !!pil.ids[r.getAttribute('data-id')], c = $('[data-cek]', r); r.classList.toggle('dipilih', on); if (c) c.checked = on; });
+        $$('[data-cek-jam]', ctx.el).forEach(function (c) {
+          var ids = (perJam[c.getAttribute('data-cek-jam')] || []).map(function (s) { return s.id; }), k = ids.filter(function (id) { return pil.ids[id]; }).length;
+          c.checked = !!ids.length && k === ids.length; c.indeterminate = k > 0 && k < ids.length;
+        });
+        var semua = $('[data-cek-semua]', ctx.el); if (semua) { semua.checked = !!n && n === slot.length; semua.indeterminate = n > 0 && n < slot.length; }
+        var j = $('[data-jml]', ctx.el); if (j) j.textContent = n ? n + ' slot dipilih' : 'Belum ada slot dipilih';
+        var hb = $('[data-aksi=hapusPilih]', ctx.el); if (hb) { hb.disabled = !n; hb.innerHTML = ikon('trash-2', 'kecil') + (n ? 'Hapus ' + n + ' slot' : 'Hapus terpilih'); }
+      };
+      if (pil.aktif) segarPilih();
+      ctx.el.addEventListener('click', function (e) {
+        if (!pil.aktif) return;
+        var row = e.target.closest('.tl-slot[data-id]'); if (!row || e.target.closest('[data-aksi]')) return;
+        var id = row.getAttribute('data-id'), i = urutId.indexOf(id), on;
+        if (e.target.matches('[data-cek]')) on = e.target.checked; else { e.preventDefault(); on = !pil.ids[id]; }
+        if (e.shiftKey && pil.terakhir != null && pil.terakhir !== i) {
+          for (var k = Math.min(pil.terakhir, i); k <= Math.max(pil.terakhir, i); k++) atur(urutId[k], on);
+          try { window.getSelection().removeAllRanges(); } catch (x) { }
+        } else atur(id, on);
+        pil.terakhir = i; segarPilih();
+      });
+      ctx.el.addEventListener('change', function (e) {
+        var t = e.target;
+        if (t.matches('[data-cek-jam]')) (perJam[t.getAttribute('data-cek-jam')] || []).forEach(function (s) { atur(s.id, t.checked); });
+        else if (t.matches('[data-cek-semua]')) slot.forEach(function (s) { atur(s.id, t.checked); });
+        else return;
+        segarPilih();
+      });
+      var tandaiMenghapus = function (ids, ya) {
+        ids.forEach(function (id) {
+          var r = $('.tl-slot[data-id="' + id + '"]', ctx.el); if (!r) return;
+          r.classList.toggle('menghapus', ya);
+          var ab = $('.aksi-baris', r);
+          if (ab) { if (ya) { ab.dataset.asli = ab.innerHTML; ab.innerHTML = '<span class="tanda abu">' + ikon('loader-circle', 'putar') + 'Menghapus…</span>'; } else if (ab.dataset.asli) ab.innerHTML = ab.dataset.asli; }
+        });
+      };
+      var galatBackendLama = function (er) {
+        if (er && er.code === 'NOT_FOUND' && /Aksi tidak dikenal/.test(er.message)) return new ApiError('NOT_FOUND', 'Fitur hapus banyak butuh Jadwal.gs terbaru. Perbarui berkas itu di Apps Script lalu Deploy → Kelola deployment → Versi baru.');
+        return er;
+      };
       $('[data-tgl]', ctx.el).addEventListener('change', function (e) { if (e.target.value) Router.pergi('jadwal', { tanggal: e.target.value }); });
       ctx.aksi({
         geser: function (t) { Router.pergi('jadwal', { tanggal: tambahHari(tgl, +t.getAttribute('data-n')) }); },
         hariini: function () { Router.pergi('jadwal', {}); },
         tambah: function () { panelSlot(tgl, audio, null, self.muat(ctx.q)); },
         edit: function (t) { panelSlot(tgl, audio, petaSlot[idDari(t)], self.muat(ctx.q)); },
+        modePilih: function () { pil.aktif = !pil.aktif; pil.ids = {}; pil.terakhir = null; Router.tampilkan({ diam: true }); },
+        pilihNanti: function () { slot.forEach(function (s) { if (!lewat(s)) atur(s.id, true); }); segarPilih(); },
+        hapusPilih: function () {
+          var ids = urutId.filter(function (id) { return pil.ids[id]; }); if (!ids.length) return;
+          Modal.konfirmasi({ judul: 'Hapus ' + ids.length + ' slot?', bahaya: true, ok: 'Hapus ' + ids.length + ' slot',
+            pesan: '<b>' + ids.length + ' slot</b> terpilih pada ' + esc(fmtTgl(tgl, 'panjang')) + ' akan dihapus. Anda bisa mengurungkannya dari notifikasi setelah ini.' })
+            .then(function (ya) {
+              if (!ya) return;
+              tandaiMenghapus(ids, true);
+              var pr = Toast.proses('Menghapus ' + ids.length + ' slot…');
+              T('jadwal.hapusBanyak', { ids: ids }, { sesudah: self.muat(ctx.q) }).then(function (r) {
+                pil.ids = {}; pil.aktif = false; pil.terakhir = null; baru();
+                pr.selesai(r.pesan, 'sukses', { aksi: { label: 'Urungkan', fn: function () { urungkanBatch(r.batchId); } } });
+              }, function (er) { tandaiMenghapus(ids, false); pr.gagal(galatBackendLama(er)); });
+            });
+        },
         hapus: function (t) {
           var s = petaSlot[idDari(t)];
+          tandaiMenghapus([s.id], true);
+          var pr = Toast.proses('Menghapus slot ' + s.jam + '…');
           T('jadwal.hapus', { id: s.id }, { sesudah: self.muat(ctx.q) }).then(function (r) {
-            Router.muatUlang();
-            Toast.tampil(r.pesan, 'sukses', { aksi: { label: 'Urungkan', fn: function () { T('jadwal.pulihkan', { id: s.id }).then(function () { Router.muatUlang(); }, Toast.galat.bind(Toast)); } } });
-          }, Toast.galat.bind(Toast));
+            delete pil.ids[s.id]; baru();
+            pr.selesai(r.pesan, 'sukses', { aksi: { label: 'Urungkan', fn: function () {
+              var p2 = Toast.proses('Memulihkan slot ' + s.jam + '…');
+              T('jadwal.pulihkan', { id: s.id }, { sesudah: self.muat(ctx.q) }).then(function (r2) { baru(); p2.selesai(r2.pesan, 'sukses'); }, function (er) { p2.gagal(er); });
+            } } });
+          }, function (er) { tandaiMenghapus([s.id], false); pr.gagal(er); });
         },
-        pulihkan: function (t) { T('jadwal.pulihkan', { id: idDari(t) }, { sesudah: self.muat(ctx.q) }).then(function (r) { Toast.tampil(r.pesan, 'sukses'); Router.muatUlang(); }, Toast.galat.bind(Toast)); },
+        pulihkan: function (t) {
+          var id = idDari(t), pr = Toast.proses('Memulihkan slot…');
+          T('jadwal.pulihkan', { id: id }, { sesudah: self.muat(ctx.q) }).then(function (r) { baru(); pr.selesai(r.pesan, 'sukses'); }, function (er) { pr.gagal(er); });
+        },
         kosongkan: function () {
           Modal.konfirmasi({ judul: 'Kosongkan jadwal?', bahaya: true, ok: 'Kosongkan', pesan: 'Semua <b>' + slot.length + ' slot</b> pada ' + esc(fmtTgl(tgl, 'panjang')) + ' akan dihapus. Anda bisa mengurungkannya dari notifikasi setelah ini.' })
             .then(function (ya) {
               if (!ya) return;
+              tandaiMenghapus(urutId, true);
+              var pr = Toast.proses('Mengosongkan ' + slot.length + ' slot…');
               T('jadwal.kosongkan', { tanggal: tgl }, { sesudah: self.muat(ctx.q) }).then(function (r) {
-                Router.muatUlang(); Toast.tampil(r.pesan, 'sukses', { aksi: { label: 'Urungkan', fn: function () { urungkanBatch(r.batchId); } } });
-              }, Toast.galat.bind(Toast));
+                pil.ids = {}; baru(); pr.selesai(r.pesan, 'sukses', { aksi: { label: 'Urungkan', fn: function () { urungkanBatch(r.batchId); } } });
+              }, function (er) { tandaiMenghapus(urutId, false); pr.gagal(er); });
             });
         }
       });
-      if (tgl === hari) { var tk = setInterval(function () { if (document.visibilityState === 'visible' && !Modal.terbuka) Router.tampilkan({ diam: true }); }, 60000); ctx.bersih(function () { clearInterval(tk); }); }
+      if (tgl === hari) { var tk = setInterval(function () { if (document.visibilityState === 'visible' && !Modal.terbuka && !pil.aktif) Router.tampilkan({ diam: true }); }, 60000); ctx.bersih(function () { clearInterval(tk); }); }
     });
   }
 });

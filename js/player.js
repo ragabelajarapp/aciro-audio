@@ -257,7 +257,7 @@ var Player = {
       '<button class="btn hantu abu" type="button" data-keluar>' + ikon(admin ? 'x' : 'log-out') + '<span class="sembunyi-hp">' + (admin ? 'Tutup' : 'Keluar') + '</span></button></div></header>' +
       '<main class="player-tengah"><div><div class="jam-player" data-jam>--:--:--</div><div class="tgl-player" data-tgl></div></div><div data-area style="display:contents"></div></main>' +
       '<footer class="player-bawah"><div class="volume">' + ikon('volume-1') + '<input type="range" min="0" max="100" step="5" data-vol aria-label="Volume">' + ikon('volume-2') + '<span data-vol-teks style="min-width:44px"></span></div>' +
-      '<button class="btn" type="button" data-lewati hidden></button><button class="btn" type="button" data-panel>' + ikon('calendar') + 'Jadwal hari ini' + ikon('chevron-up', 'kecil') + '</button></footer>' +
+      '<button class="btn" type="button" data-lewati hidden></button><button class="btn" type="button" data-panel aria-expanded="false"></button></footer>' +
       '<div class="panel-jadwal" data-daftar hidden></div></div>';
     var q = function (s) { return $(s, root); };
     this.ui = { root: root, jam: q('[data-jam]'), tgl: q('[data-tgl]'), area: q('[data-area]'), online: q('[data-online]'), siap: q('[data-siap]'), lewatiBtn: q('[data-lewati]'),
@@ -265,7 +265,18 @@ var Player = {
     this.ui.vol.value = Math.round(this.volume() * 100); this.ui.volTeks.textContent = this.ui.vol.value + '%';
     this.ui.vol.oninput = function () { self.aturVolume(+this.value); self.ui.volTeks.textContent = this.value + '%'; };
     this.ui.lewatiBtn.onclick = function () { self.lewati(); };
-    this.ui.panelBtn.onclick = function () { self.ui.daftar.hidden = !self.ui.daftar.hidden; self.gambarDaftar(); };
+    this.ui.panelBtn.onclick = function () { if (self.ui.daftar.hidden) self.bukaDaftar(); else self.tutupDaftar(); };
+    this.ui.daftar.addEventListener('click', function (e) { if (e.target.closest('[data-tutup-daftar]')) self.tutupDaftar(); });
+    this.tombolDaftar(false);
+    if (!Player._tutupLuar) {                     // klik di mana saja di luar panel / tombol Esc → tutup
+      Player._tutupLuar = true;
+      document.addEventListener('pointerdown', function (e) {
+        var u = Player.ui; if (!u || u.daftar.hidden) return;
+        if (u.daftar.contains(e.target) || u.panelBtn.contains(e.target)) return;
+        Player.tutupDaftar();
+      }, true);
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && Player.ui && !Player.ui.daftar.hidden) Player.tutupDaftar(); });
+    }
     q('[data-keluar]').onclick = function () {
       if (admin) { if (self.aktif) self.hentikan(); location.hash = '#/dashboard'; return; }
       Modal.konfirmasi({ judul: 'Keluar dari akun?', pesan: 'Pengumuman berhenti diputar di perangkat ini sampai Anda masuk dan menekan Mulai lagi.', ok: 'Keluar', bahaya: true })
@@ -340,14 +351,35 @@ var Player = {
     this.perbaruiJam(); this.perbaruiProgres();
     if (!u.daftar.hidden) this.gambarDaftar();
   },
+  tombolDaftar: function (buka) {
+    if (!this.ui) return;
+    this.ui.panelBtn.innerHTML = ikon('calendar') + 'Jadwal hari ini' + ikon(buka ? 'chevron-down' : 'chevron-up', 'kecil');
+    this.ui.panelBtn.setAttribute('aria-expanded', String(!!buka));
+  },
+  bukaDaftar: function () {
+    var u = this.ui; if (!u) return;
+    u.daftar.hidden = false; this.tombolDaftar(true); this.gambarDaftar();
+    var isi = u.daftar.querySelector('[data-isi-daftar]'), b = u.daftar.querySelector('[data-berikut]');   // langsung ke pengumuman berikutnya
+    if (isi && b) isi.scrollTop = Math.max(0, b.offsetTop - isi.offsetTop - 96);
+    var x = u.daftar.querySelector('[data-tutup-daftar]'); if (x) x.focus();
+  },
+  tutupDaftar: function () {
+    var u = this.ui; if (!u || u.daftar.hidden) return;
+    u.daftar.hidden = true; this.tombolDaftar(false);
+  },
   gambarDaftar: function () {
     var self = this, d = this.jadwalHari(), b = this.berikutnya();
     var lbl = { T: ['Terputar', 'h-terputar'], D: ['Dilewati', 'h-dilewati'], G: ['Gagal', 'h-gagal'], P: ['Diputar', 'teal'], A: ['Antre', 'teal'] };
-    this.ui.daftar.innerHTML = d.length ? d.map(function (s) {
-      var m = self.manifest[s.a] || {}, st = self.tercatat[s.id], l = lbl[st];
-      return '<div class="pv-slot' + (st && st !== 'P' && st !== 'A' ? ' lewat' : '') + '"' + (b && b.id === s.id ? ' style="background:var(--primer-tint)"' : '') + '><span class="waktu">' + esc(s.jam) + '</span><span class="t">' + esc(m.judul || s.a) + '</span>' +
-        (l ? '<span class="pill ' + l[1] + '">' + l[0] + '</span>' : b && b.id === s.id ? '<span class="pill teal-isi">Berikutnya</span>' : pillKategori(m.kategori)) + '</div>';
-    }).join('') : '<div class="kosong" style="padding:28px"><p>Belum ada jadwal untuk hari ini.</p></div>';
+    var lama = this.ui.daftar.querySelector('[data-isi-daftar]'), gulir = lama ? lama.scrollTop : 0;
+    var sisa = d.filter(function (s) { return !self.tercatat[s.id]; }).length;
+    this.ui.daftar.innerHTML = '<div class="panel-jadwal-kepala"><b>Jadwal hari ini</b><span class="muted kecil">' + d.length + ' slot · ' + sisa + ' tersisa</span>' +
+      '<button class="btn ikon-saja" type="button" data-tutup-daftar aria-label="Tutup jadwal hari ini">' + ikon('x') + '</button></div><div data-isi-daftar>' +
+      (d.length ? d.map(function (s) {
+        var m = self.manifest[s.a] || {}, st = self.tercatat[s.id], l = lbl[st], ini = b && b.id === s.id;
+        return '<div class="pv-slot' + (st && st !== 'P' && st !== 'A' ? ' lewat' : '') + '"' + (ini ? ' data-berikut style="background:var(--primer-tint)"' : '') + '><span class="waktu">' + esc(s.jam) + '</span><span class="t">' + esc(m.judul || s.a) + '</span>' +
+          (l ? '<span class="pill ' + l[1] + '">' + l[0] + '</span>' : ini ? '<span class="pill teal-isi">Berikutnya</span>' : pillKategori(m.kategori)) + '</div>';
+      }).join('') : '<div class="kosong" style="padding:28px"><p>Belum ada jadwal untuk hari ini.</p></div>') + '</div>';
+    var isi = this.ui.daftar.querySelector('[data-isi-daftar]'); if (isi && gulir) isi.scrollTop = gulir;
   }
 };
 
