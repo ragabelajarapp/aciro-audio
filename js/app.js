@@ -38,9 +38,18 @@ var App = {
       if (location.hash === tujuan) Router.tampilkan(); else location.replace(tujuan);
     } else Router.tampilkan();
     if (Sesi.me.peran === 'Admin') {
-      Data.prefetch([['dash.data', {}], ['audio.list', {}], ['jadwal.hari', { tanggal: Waktu.hariIni() }], ['template.list', {}]]);
+      Data.prefetch(this.dataPanas());
       this.pasangNiat();
     }
+  },
+
+  /* Data "panas" Admin: halaman yang paling sering dibuka. Diambil saat browser senggang setelah masuk, dan diambil
+   * ulang (1 batch, latar) sesudah setiap simpan/hapus — karena setelah menulis semua cache wajib diambil baru,
+   * tanpa ini menu berikutnya yang dibuka harus menunggu server. Operator tidak perlu (player punya sinkron sendiri). */
+  dataPanas: function () {
+    if (!Sesi.me || Sesi.me.peran !== 'Admin') return [];
+    var h = Waktu.hariIni();
+    return [['dash.data', {}], ['audio.list', {}], ['jadwal.hari', { tanggal: h }], ['jadwal.hari', { tanggal: tambahHari(h, 1) }], ['template.list', {}]];
   },
 
   /* Prefetch per niat: kursor/jari mendekati tautan menu → data halaman diambil sebelum diklik. */

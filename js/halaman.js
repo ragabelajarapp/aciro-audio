@@ -5,6 +5,53 @@ var ADMIN = ['Admin'];
 
 /* Status efektif audio pada tanggal tertentu (sama dengan aturan server). */
 function audioBerlaku(a, tgl) { return a && a.status === 'Aktif' && (!a.mulai || a.mulai <= tgl) && (!a.sampai || a.sampai >= tgl); }
+var POLA_TGL = /^\d{4}-\d{2}-\d{2}$/, POLA_JAM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/* ---------- Pratinjau rotasi di browser (cermin normalRotasi_ + rencanaRotasi_ di Rotasi.gs) ----------
+ * Pratinjau dihitung tanpa server dari audio.list + jadwal.hari yang sudah ada di cache, sehingga mengubah interval,
+ * urutan, jam, atau mode tampil seketika. Server tetap memvalidasi ulang dan menghitung ulang saat "Simpan Jadwal". */
+function normalRotasiKlien(st) {
+  var g = function (pesan, f) { return { galat: { message: pesan, fields: f || null } }; };
+  if (!POLA_TGL.test(st.dari || '')) return g('Tanggal awal belum valid.', { dari: 'Pilih tanggal.' });
+  var sampai = st.sampai || st.dari;
+  if (!POLA_TGL.test(sampai)) return g('Tanggal akhir belum valid.', { sampai: 'Pilih tanggal.' });
+  if (sampai < st.dari) return g('Tanggal akhir harus sama atau setelah tanggal awal.', { sampai: 'Harus ≥ tanggal awal.' });
+  var n = selisihHari(st.dari, sampai);
+  if (n >= 31) return g('Rentang maksimal 31 hari.', { sampai: 'Maksimal 31 hari.' });
+  if (!POLA_JAM.test(st.jamMulai || '')) return g('Jam mulai belum valid.', { jamMulai: 'Format JJ:MM.' });
+  if (!POLA_JAM.test(st.jamSelesai || '')) return g('Jam selesai belum valid.', { jamSelesai: 'Format JJ:MM.' });
+  var mulai = keMenit(st.jamMulai), selesai = keMenit(st.jamSelesai);
+  if (selesai < mulai) return g('Jam selesai harus setelah jam mulai.', { jamSelesai: 'Harus setelah jam mulai.' });
+  var interval = Math.round(Number(st.interval));
+  if (!(interval >= 1 && interval <= 720)) return g('Interval 1–720 menit.', { interval: 'Interval 1–720 menit.' });
+  var urutan = (st.urutan || []).map(String).filter(Boolean).slice(0, 50), tanggal = [];
+  if (!urutan.length) return g('Tambahkan minimal satu audio ke urutan rotasi.', { urutan: 'Tambahkan minimal satu audio.' });
+  for (var i = 0; i <= n; i++) tanggal.push(tambahHari(st.dari, i));
+  var perHari = Math.floor((selesai - mulai) / interval) + 1;
+  if (perHari * tanggal.length > 10000) return g('Terlalu banyak slot sekaligus (' + perHari * tanggal.length + '). Perkecil rentang atau perbesar interval.');
+  return { tanggal: tanggal, mulai: mulai, selesai: selesai, interval: interval, urutan: urutan, mode: ['pertahankan', 'rotasi', 'semua'].indexOf(st.mode) >= 0 ? st.mode : 'pertahankan' };
+}
+/* perTgl[tgl] = hasil jadwal.hari tanggal itu. Bentuk hasil sama persis dengan rotasi.pratinjau dari server. */
+function pratinjauRotasiKlien(o, peta, perTgl, lihat) {
+  lihat = o.tanggal.indexOf(lihat) >= 0 ? lihat : o.tanggal[0];
+  var tot = { baru: 0, timpa: 0, lewati: 0 }, perHari = [], detail = [];
+  o.tanggal.forEach(function (tgl) {
+    var valid = o.urutan.filter(function (id) { return audioBerlaku(peta[id], tgl); });
+    var ada = {}; ((perTgl[tgl] || {}).slot || []).forEach(function (s) { ada[s.jam] = s; });   // jadwal.hari hanya berisi slot Aktif
+    var c = { baru: 0, timpa: 0, lewati: 0 }, k = 0, simpan = tgl === lihat;
+    for (var m = o.mulai; m <= o.selesai; m += o.interval) {
+      var jam = dariMenit(m), lama = ada[jam];
+      if (!valid.length) { c.lewati++; if (simpan) detail.push({ jam: jam, audioId: '', judul: '', kategori: '', status: 'lewati', alasan: 'Tidak ada audio berlaku', judulLama: '', kategoriLama: '' }); continue; }
+      var aid = valid[k % valid.length]; k++;
+      var s = !lama ? 'baru' : (o.mode === 'semua' || (o.mode === 'rotasi' && lama.sumber === 'Rotasi')) ? 'timpa' : 'lewati';
+      c[s]++;
+      if (simpan) { var a = peta[aid] || {}; detail.push({ jam: jam, audioId: aid, judul: a.judul || '', kategori: a.kategori || '', status: s, alasan: '', judulLama: lama ? lama.judul : '', kategoriLama: lama ? lama.kategori : '' }); }
+    }
+    tot.baru += c.baru; tot.timpa += c.timpa; tot.lewati += c.lewati;
+    perHari.push({ tanggal: tgl, baru: c.baru, timpa: c.timpa, lewati: c.lewati, tanpaAudio: !valid.length });
+  });
+  return { total: tot, dibuat: tot.baru + tot.timpa, dilewati: tot.lewati, jumlahHari: o.tanggal.length, perHari: perHari, lihat: lihat, slot: detail };
+}
 function pillStatusAudio(st) {
   var k = { 'Aktif': 's-aktif', 'Nonaktif': 's-nonaktif', 'Kedaluwarsa': 's-kedaluwarsa', 'Belum berlaku': 's-belum' }[st] || 's-nonaktif';
   return '<span class="pill ' + k + '">' + esc(st) + '</span>';
@@ -427,6 +474,8 @@ Router.daftar('jadwal', {
             });
         }
       });
+      /* Tombol ‹ › hari: tanggal tetangga (±2 hari) diambil saat browser senggang, 1 batch, hanya yang belum ada di cache. */
+      Data.prefetch([-1, 1, -2, 2].map(function (n) { return ['jadwal.hari', { tanggal: tambahHari(tgl, n) }]; }));
       if (tgl === hari) { var tk = setInterval(function () { if (document.visibilityState === 'visible' && !Modal.terbuka && !pil.aktif) Router.tampilkan({ diam: true }); }, 60000); ctx.bersih(function () { clearInterval(tk); }); }
     });
   }
@@ -460,20 +509,21 @@ function panelSlot(tgl, audio, s, muatHal) {
 /* ====================== GENERATOR ROTASI ====================== */
 Router.daftar('rotasi', {
   judul: 'Generator Rotasi', peran: ADMIN, kerangka: 'tabel', tanpaSegarDiam: true,
-  muat: function () { return [['audio.list', {}], ['template.list', {}]]; },
+  /* jadwal.hari tanggal awal ikut diambil (1 batch yang sama) agar pratinjau pertama langsung dihitung di browser. */
+  muat: function (q) { return [['audio.list', {}], ['template.list', {}], ['jadwal.hari', { tanggal: (q && q.dari) || (HST.rotasi && HST.rotasi.dari) || tambahHari(Waktu.hariIni(), 1) }]]; },
   render: function (ctx) {
-    var setel = Sesi.setelan();
-    return Promise.all(this.muat().map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
+    var setel = Sesi.setelan(), awal = ctx.q.dari || tambahHari(Waktu.hariIni(), 1);
+    var st = HST.rotasi, baru = !st || (ctx.navigasi && !!(ctx.q.dari || ctx.q.template));
+    if (baru) st = HST.rotasi = { template: '', dari: awal, sampai: awal, jamMulai: setel.Jam_Buka || '08:00', jamSelesai: setel.Jam_Tutup || '21:00', interval: 5, urutan: [], mode: 'pertahankan', lihat: '' };
+    var tglAwal = POLA_TGL.test(st.lihat || '') ? st.lihat : POLA_TGL.test(st.dari) ? st.dari : awal;
+    return Promise.all([Q('audio.list', {}), Q('template.list', {}), Q('jadwal.hari', { tanggal: tglAwal }).catch(function () { return null; })]).then(function (h) {
       if (ctx.basi()) return;
       var audio = h[0], templat = h[1], peta = {}; audio.forEach(function (a) { peta[a.id] = a; });
-      var awal = ctx.q.dari || tambahHari(Waktu.hariIni(), 1);
-      var st = HST.rotasi;
-      if (!st || ctx.q.dari || ctx.q.template) st = HST.rotasi = { template: '', dari: awal, sampai: awal, jamMulai: setel.Jam_Buka || '08:00', jamSelesai: setel.Jam_Tutup || '21:00', interval: 5, urutan: [], mode: 'pertahankan', lihat: '' };
       var pakaiTemplat = function (id) {
         var t = templat.filter(function (x) { return x.id === id; })[0]; if (!t) return;
         st.template = id; st.jamMulai = t.jamMulai; st.jamSelesai = t.jamSelesai; st.interval = t.interval; st.urutan = t.urutan.filter(function (x) { return peta[x]; });
       };
-      if (ctx.q.template) pakaiTemplat(ctx.q.template);
+      if (baru && ctx.q.template) pakaiTemplat(ctx.q.template);
       ctx.el.innerHTML = '<div class="dua-kolom"><section class="kartu pad"><form class="form" novalidate data-form>' +
         '<div class="field"><label for="g-tpl">Gunakan template</label><select class="select" id="g-tpl" data-tpl><option value="">— Tanpa template —</option>' +
         templat.map(function (t) { return '<option value="' + esc(t.id) + '"' + (st.template === t.id ? ' selected' : '') + '>' + esc(t.nama) + '</option>'; }).join('') + '</select></div>' +
@@ -508,13 +558,27 @@ Router.daftar('rotasi', {
         return { dari: st.dari, sampai: st.sampai, jamMulai: st.jamMulai, jamSelesai: st.jamSelesai, interval: Number(st.interval), urutan: st.urutan.slice(), mode: st.mode, lihat: st.lihat || st.dari };
       };
       var seqPv = 0;
-      var pratinjau = debounce(function () {
-        var p = payload(), my = ++seqPv, pv = $('[data-pv]', ctx.el), sub = $('[data-pv-sub]', ctx.el), rk = $('[data-pv-ringkas]', ctx.el);
+      var hitungPratinjau = function () {
+        var my = ++seqPv, pv = $('[data-pv]', ctx.el), sub = $('[data-pv-sub]', ctx.el), rk = $('[data-pv-ringkas]', ctx.el);
         galatForm(ctx.el, {});
         if (!st.urutan.length) { sub.textContent = ''; rk.innerHTML = ''; pv.innerHTML = kosong('daftar', 'Pratinjau muncul di sini', 'Tambahkan audio ke urutan rotasi di sebelah kiri.'); return; }
-        pv.style.opacity = '.55';
-        Q('rotasi.pratinjau', p, { ttl: 0 }).then(function (r) {
+        var o = normalRotasiKlien(st);
+        if (o.galat) {                                             // validasi di browser: pesan langsung, tanpa server
+          pv.style.opacity = ''; sub.textContent = ''; rk.innerHTML = '';
+          if (!galatForm(ctx.el, o.galat)) pv.innerHTML = '<div class="banner merah" style="margin:16px">' + ikon('circle-alert') + '<span>' + esc(o.galat.message) + '</span></div>';
+          else pv.innerHTML = '';
+          return;
+        }
+        /* Jadwal yang sudah ada per tanggal: dari cache (0 panggilan). Tanggal yang belum pernah dibuka diambil sekali
+         * (semua tanggal yang kurang tergabung dalam 1 batch), setelah itu setiap perubahan dihitung di browser. */
+        var kurang = o.tanggal.filter(function (t) { var e = Data.c[Data.kunci('jadwal.hari', { tanggal: t })]; return !e || e.tulis; });
+        if (kurang.length) pv.style.opacity = '.55';
+        Promise.all(o.tanggal.map(function (t) { return Q('jadwal.hari', { tanggal: t }); })).then(function (hs) {
           if (my !== seqPv || ctx.basi()) return;
+          var perTgl = {}; hs.forEach(function (d, i) { perTgl[o.tanggal[i]] = d; });
+          return pratinjauRotasiKlien(o, peta, perTgl, st.lihat || st.dari);
+        }).then(function (r) {
+          if (!r || my !== seqPv || ctx.basi()) return;
           pv.style.opacity = '';
           sub.textContent = 'Menampilkan urutan slot untuk ' + fmtTgl(r.lihat);
           rk.innerHTML = '<span class="pill teal" style="height:32px;padding:0 14px">' + ikon('calendar-days', 'kecil') + r.dibuat + ' slot akan dibuat, ' + r.dilewati + ' dilewati' + (r.jumlahHari > 1 ? ' · ' + r.jumlahHari + ' hari' : '') + '</span>' +
@@ -534,8 +598,9 @@ Router.daftar('rotasi', {
           if (!galatForm(ctx.el, er)) pv.innerHTML = '<div class="banner merah" style="margin:16px">' + ikon('circle-alert') + '<span>' + esc(er.message) + '</span></div>';
           else pv.innerHTML = '';
         });
-      }, 300);
-      gambarUrutan(); pratinjau();
+      };
+      var pratinjau = debounce(hitungPratinjau, 40);   // dihitung di browser: cukup gabungkan ketikan yang beruntun
+      gambarUrutan(); hitungPratinjau();
       form.addEventListener('input', function (e) {
         var n = e.target.name; if (!n) return;
         st[n] = e.target.type === 'number' ? e.target.value : e.target.value;
@@ -630,8 +695,10 @@ Router.daftar('salin', {
   render: function (ctx) {
     var hari = Waktu.hariIni(), besok = tambahHari(hari, 1);
     var st = HST.salin;
-    if (!st || ctx.q.sumber || ctx.q.tujuan) st = HST.salin = { sumber: ctx.q.sumber || hari, jenis: ctx.q.tujuan ? 'satu' : 'rentang', satu: ctx.q.tujuan || besok, dari: besok, sampai: tambahHari(besok, 6), hari: ['Sen'], mode: 'kosong', hasil: null };
-    if (ctx.q.tujuan && st.sumber === ctx.q.tujuan) st.sumber = tambahHari(ctx.q.tujuan, -1);
+    if (!st || (ctx.navigasi && (ctx.q.sumber || ctx.q.tujuan))) {
+      st = HST.salin = { sumber: ctx.q.sumber || hari, jenis: ctx.q.tujuan ? 'satu' : 'rentang', satu: ctx.q.tujuan || besok, dari: besok, sampai: tambahHari(besok, 6), hari: ['Sen'], mode: 'kosong', hasil: null };
+      if (ctx.q.tujuan && st.sumber === ctx.q.tujuan) st.sumber = tambahHari(ctx.q.tujuan, -1);
+    }
     return Q('jadwal.hari', { tanggal: st.sumber }).then(function (src) {
       if (ctx.basi()) return;
       var tujuan = daftarTanggalTujuan(st).filter(function (t) { return t !== st.sumber; });
@@ -662,7 +729,7 @@ Router.daftar('salin', {
         salin: function (t) {
           var jalan = function () {
             sibuk(t, true, 'Menyalin…');
-            T('jadwal.salin', { sumber: st.sumber, tujuan: tujuan, mode: st.mode }, { sesudah: [['jadwal.hari', { tanggal: st.sumber }], ['audio.list', {}]] })
+            T('jadwal.salin', { sumber: st.sumber, tujuan: tujuan, mode: st.mode }, { sesudah: [['jadwal.hari', { tanggal: st.sumber }], ['audio.list', {}], ['jadwal.hari', { tanggal: tujuan[0] }]] })
               .then(function (r) { st.hasil = r; Router.tampilkan({ diam: true }); Toast.tampil(r.pesan, 'sukses'); }, function (er) { sibuk(t, false); Toast.galat(er); });
           };
           if (st.mode !== 'ganti') return jalan();
@@ -702,6 +769,7 @@ Router.daftar('log', {
       $('[data-tgl]', ctx.el).onchange = function () { if (this.value) pergi({ tanggal: this.value }); };
       $('[data-hasil]', ctx.el).onchange = function () { pergi({ hasil: this.value }); };
       ctx.el.addEventListener('click', function (e) { var b = e.target.closest('[data-hal]'); if (b && !b.disabled) pergi({ hal: +b.getAttribute('data-hal') }); });
+      if (d.hal < d.halaman) Data.prefetch([['log.list', { tanggal: d.tanggal, hasil: d.hasil, hal: d.hal + 1 }]]);   // halaman berikutnya siap
       ctx.aksi({ segar: function (t) { sibuk(t, true, 'Memuat…'); Q('log.list', p, { paksa: true }).then(function () { Router.tampilkan({ diam: true }); }, function (er) { sibuk(t, false); Toast.galat(er); }); } });
     });
   }
@@ -713,7 +781,7 @@ Router.daftar('pengaturan', {
   muat: function () { return [['pengguna.list', {}], ['setelan.ambil', {}], ['template.list', {}], ['audio.list', {}]]; },
   render: function (ctx) {
     var st = HST.pengaturan = HST.pengaturan || { tab: 'pengguna' };
-    if (ctx.q.tab) st.tab = ctx.q.tab;
+    if (ctx.navigasi && ctx.q.tab) st.tab = ctx.q.tab;
     var self = this;
     return Promise.all(this.muat().map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
       if (ctx.basi()) return;

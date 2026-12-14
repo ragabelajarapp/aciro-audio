@@ -2,7 +2,7 @@
  * lapisan data SWR + batch + prefetch (pola gas-scale-turbo2), sesi, router instan, dan komponen UI (toast, modal, panel). */
 'use strict';
 var CFG = window.CONFIG || {};
-var APP_VERSI = '1.0.3';
+var APP_VERSI = '1.0.4';
 
 /* ====================== UTILITAS ====================== */
 function $(s, r) { return (r || document).querySelector(s); }
@@ -95,7 +95,7 @@ var API = {
         if (er.code === 'AUTH_REQUIRED' && action !== 'auth.login') Sesi.berakhir(er.message);
         throw new ApiError(er.code, er.message, er.fields);
       }
-      if (!BACA[action] && action !== 'batch') Data.setelahTulis(o.sesudah, res.sesudah);
+      if (!BACA[action] && action !== 'batch' && !o.tanpaInvalidasi) Data.setelahTulis(o.sesudah, res.sesudah);   // tanpaInvalidasi: tulis yang tidak mengubah data halaman admin (log player)
       return o.lengkap ? res : res.data;
     }, function (err) {
       if (!o.diam) Muat.selesai();
@@ -195,7 +195,10 @@ var Data = {
     Object.keys(c).forEach(function (k) { c[k].basi = true; c[k].tulis = true; });
     (hasil || []).forEach(function (r, i) { var q = minta && minta[i]; if (r && r.ok && q) self.c[self.kunci(q[0], q[1])] = { d: r.data, t: Date.now(), h: hashData(r.data) }; });
     this.simpanSesi();
+    this.segarkanPanas();
   },
+  /* Beberapa simpan/hapus beruntun → cukup 1 pengambilan ulang di latar setelah user berhenti sejenak. */
+  segarkanPanas: debounce(function () { if (window.App && App.dataPanas) Data.prefetch(App.dataPanas()); }, 600),
   hapusSemua: function () { this.c = {}; this.inflight = {}; this.epoch++; try { sessionStorage.removeItem('swr_' + Sesi.uid); } catch (e) { } },
   prefetch: function (daftar, segera) {
     var self = this, f = function () { daftar.forEach(function (x) { var k = self.kunci(x[0], x[1]), e = self.c[k]; if ((!e || e.tulis) && !self.inflight[k]) self._jaringan(x[0], x[1] || {}, k, true); }); };
@@ -394,8 +397,13 @@ var Router = {
     Shell.atur(def);
     var wadah = def.layarPenuh ? $('#player-root') : $('#isi');
     var el = document.createElement('div'); el.className = 'isi-hal';
+    Data.dipakai = {};                                   // hanya data halaman ini yang boleh memicu segarkanDiam
     var ctx = {
       id: r.id, q: r.q, el: el, def: def, seq: seq, _bersih: [], _nanti: [], dipasang: false,
+      /* true = user benar-benar berpindah ke URL ini (klik tautan/menu, F5). false = gambar ulang halaman yang sama
+       * (ganti tab, ubah tanggal, segarkan diam, setelah simpan). Parameter URL (?sumber=, ?tab=, ?dari=) hanya boleh
+       * mengisi ulang state saat navigasi — kalau tidak, pilihan user kembali ke nilai URL setiap kali digambar ulang. */
+      navigasi: !(opsi.diam || opsi.redup),
       basi: function () { return seq !== self.seq; },
       nanti: function (fn) { if (this.dipasang) fn(); else this._nanti.push(fn); },
       bersih: function (fn) { this._bersih.push(fn); },

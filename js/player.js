@@ -89,7 +89,7 @@ var Player = {
     var kirim = this.logQ.slice(0, 300), ids = {};
     kirim.forEach(function (l) { ids[l.id] = 1; });
     var info = { siap: this.teksSiap(), status: this.status, perangkat: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '', versi: APP_VERSI };
-    return API.panggil('player.sync', { logs: kirim, hash: this.hash, info: info }, { diam: true, batasMs: 30000 }).then(function (r) {
+    return API.panggil('player.sync', { logs: kirim, hash: this.hash, info: info }, { diam: true, batasMs: 30000, tanpaInvalidasi: true }).then(function (r) {
       self.sinkronSedang = false; self.online = true; self.sinkronTerakhir = Date.now();
       self.logQ = self.logQ.filter(function (l) { return !ids[l.id]; }); self.simpanLog();
       if (r.paket) {
