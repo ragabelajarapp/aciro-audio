@@ -2,7 +2,7 @@
  * lapisan data SWR + batch + prefetch (pola gas-scale-turbo2), sesi, router instan, dan komponen UI (toast, modal, panel). */
 'use strict';
 var CFG = window.CONFIG || {};
-var APP_VERSI = '1.0.0';
+var APP_VERSI = '1.0.1';
 
 /* ====================== UTILITAS ====================== */
 function $(s, r) { return (r || document).querySelector(s); }
@@ -328,6 +328,17 @@ function nilaiForm(form) {
   });
   return o;
 }
+
+/* Sorotan kartu pilihan (radio/checkbox langsung di dalam .radio-kartu) lewat kelas, bukan :has() — Chrome tidak selalu
+ * memperbarui :has() saat radio lain di grup yang sama ikut tidak terpilih. */
+function segarkanRadioKartu(root) {
+  $$('.radio-kartu', root || document).forEach(function (k) {
+    var i = null; for (var c = k.firstElementChild; c; c = c.nextElementSibling) if (c.tagName === 'INPUT') { i = c; break; }
+    k.classList.toggle('pilih', !!(i && i.checked));
+  });
+}
+document.addEventListener('change', function (e) { if (e.target.closest && e.target.closest('.radio-kartu')) segarkanRadioKartu(e.target.form || document); });
+new MutationObserver(function (ms) { if (ms.some(function (m) { return m.addedNodes.length; })) segarkanRadioKartu(); }).observe(document.documentElement, { childList: true, subtree: true });
 
 /* Ilustrasi garis untuk keadaan kosong. */
 var ILUS = {

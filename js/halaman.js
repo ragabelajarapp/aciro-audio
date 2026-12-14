@@ -746,7 +746,7 @@ function modalResetPin(u) {
       '<label class="radio-kartu"><input type="radio" name="cara" value="ketik"><div style="flex:1"><div class="judul-r">Ketik PIN baru</div><input class="input tab-num" style="margin-top:8px;letter-spacing:.2em" name="pin" inputmode="numeric" maxlength="6" placeholder="6 digit"><div class="pesan-galat" data-galat="pin"></div></div></label>' +
       '<div class="banner kuning">' + ikon('triangle-alert') + '<span>Sesi login ' + esc(u.nama) + (u.saya ? '' : ' (termasuk perangkat player)') + ' akan berakhir; ia harus masuk dengan PIN baru.</span></div></form>',
     kaki: '<button class="btn" type="button" data-tutup>Batal</button><button class="btn primer" type="button" data-simpan>' + ikon('key-round') + 'Reset PIN</button>' });
-  m.$('[name=pin]').addEventListener('focus', function () { m.$('[value=ketik]').checked = true; });
+  m.$('[name=pin]').addEventListener('focus', function () { m.$('[value=ketik]').checked = true; segarkanRadioKartu(m.el); });
   m.$('[data-simpan]').onclick = function () {
     var v = nilaiForm(m.$('form')), btn = this;
     if (v.cara === 'ketik' && !/^\d{6}$/.test(v.pin)) return galatForm(m.el, { fields: { pin: 'PIN harus 6 digit angka.' } });

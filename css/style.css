@@ -108,10 +108,10 @@ textarea.input { height: auto; min-height: 88px; padding: 10px 12px; resize: ver
 .seg button { flex: 1; border: 0; background: transparent; height: 34px; padding: 0 14px; border-radius: 7px; cursor: pointer; color: var(--teks-2); font-size: 14.5px; white-space: nowrap; }
 .seg button.on { background: var(--bg); color: var(--primer); font-weight: 500; box-shadow: var(--bayang); }
 .radio-kartu { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border: 1px solid var(--garis); border-radius: var(--r-kartu); cursor: pointer; background: var(--bg); transition: border-color .15s, background .15s; }
-.radio-kartu input { margin: 3px 0 0; width: 18px; height: 18px; accent-color: var(--primer); flex-shrink: 0; }
-.radio-kartu:has(input:checked) { border-color: var(--primer); background: var(--primer-tint); }
+.radio-kartu > input { margin: 3px 0 0; width: 18px; height: 18px; accent-color: var(--primer); flex-shrink: 0; }
+.radio-kartu.pilih { border-color: var(--primer); background: var(--primer-tint); }
 .radio-kartu.bahaya .judul-r { color: var(--error); }
-.radio-kartu.bahaya:has(input:checked) { border-color: var(--error); background: var(--error-tint); }
+.radio-kartu.bahaya.pilih { border-color: var(--error); background: var(--error-tint); }
 .radio-kartu .judul-r { font-weight: 500; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .radio-kartu .sub { color: var(--teks-2); font-size: 14px; margin-top: 2px; }
 .stepper { display: grid; grid-template-columns: 40px 1fr 40px; align-items: center; border: 1px solid var(--garis); border-radius: var(--r); height: 40px; overflow: hidden; }
