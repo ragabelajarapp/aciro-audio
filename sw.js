@@ -1,8 +1,8 @@
 /* sw.js — service worker: aset statis cache-dulu + segarkan di latar; navigasi jaringan-dulu dengan cadangan offline.
  * Permintaan ke Google Apps Script TIDAK PERNAH di-cache (data selalu dari server / IndexedDB player). Naikkan VERSI setiap rilis. */
-var VERSI = 'aciro-1.0.4';
-var ASET = ['./', './index.html', './manifest.json', './css/style.css?v=1.0.4', './fonts/inter.woff2',
-  './js/config.js?v=1.0.4', './js/ikon.js?v=1.0.4', './js/inti.js?v=1.0.4', './js/halaman.js?v=1.0.4', './js/player.js?v=1.0.4', './js/app.js?v=1.0.4',
+var VERSI = 'aciro-1.0.6';
+var ASET = ['./', './index.html', './manifest.json', './css/style.css?v=1.0.6', './fonts/inter.woff2',
+  './js/config.js?v=1.0.6', './js/ikon.js?v=1.0.6', './js/inti.js?v=1.0.6', './js/halaman.js?v=1.0.6', './js/player.js?v=1.0.6', './js/app.js?v=1.0.6',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {

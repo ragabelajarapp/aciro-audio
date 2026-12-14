@@ -2,7 +2,7 @@
  * lapisan data SWR + batch + prefetch (pola gas-scale-turbo2), sesi, router instan, dan komponen UI (toast, modal, panel). */
 'use strict';
 var CFG = window.CONFIG || {};
-var APP_VERSI = '1.0.4';
+var APP_VERSI = '1.0.6';
 
 /* ====================== UTILITAS ====================== */
 function $(s, r) { return (r || document).querySelector(s); }

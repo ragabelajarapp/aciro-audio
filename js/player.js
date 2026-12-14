@@ -60,12 +60,35 @@ function wavSenyap() {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
+/* ====================== DETAK LATAR (Web Worker) ======================
+ * Saat jendela diminimize atau tertutup jendela lain, Chrome/Edge memperlambat timer halaman menjadi ±1× per menit,
+ * sehingga pengumuman bisa telat sampai 1 menit. Timer di dalam Web Worker tidak ikut diperlambat (diuji di Chrome:
+ * halaman tersembunyi 70 dtk → timer halaman 1 detak, timer worker 140 detak). Worker hanya mengirim "detak";
+ * semua logika tetap di halaman. Cadangan setInterval 1 dtk selalu ikut jalan (tik() aman dipanggil berulang),
+ * jadi bila worker gagal dibuat player tetap berjalan seperti sebelumnya. */
+var Detak = {
+  w: null, cadangan: null, fn: null,
+  mulai: function (fn) {
+    var self = this; this.henti(); this.fn = fn;
+    this.cadangan = setInterval(function () { if (self.fn) self.fn(); }, 1000);
+    try {
+      var url = URL.createObjectURL(new Blob(['var t;onmessage=function(e){clearInterval(t);if(e.data>0)t=setInterval(function(){postMessage(0)},e.data)};'], { type: 'text/javascript' }));
+      this.w = new Worker(url);
+      this.w.onmessage = function () { if (self.fn) self.fn(); };
+      this.w.onerror = function () { if (self.w) { self.w.terminate(); self.w = null; } };
+      this.w.postMessage(500);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (e) { this.w = null; }
+  },
+  henti: function () { this.fn = null; clearInterval(this.cadangan); this.cadangan = null; if (this.w) { this.w.terminate(); this.w = null; } }
+};
+
 /* ====================== MESIN PLAYER ====================== */
 var Player = {
   aktif: false, status: 'diam',              // diam | menyiapkan | berjalan
   paket: null, hash: '', manifest: {}, siap: {}, mengunduh: {}, gagalUnduh: {},
   tgl: '', tercatat: {}, antrean: [], sedang: null, url: null, el: null, logQ: [],
-  online: navigator.onLine, sinkronTerakhir: 0, sinkronSedang: false, mulaiPada: 0, wakeLock: null, timer: null, timerSync: null, ui: null,
+  online: navigator.onLine, sinkronTerakhir: 0, sinkronSedang: false, mulaiPada: 0, wakeLock: null, timerSync: null, ui: null,
 
   /* ---------- penyimpanan lokal ---------- */
   muatLokal: function () {
@@ -160,7 +183,7 @@ var Player = {
       });
       self.siapkanAudio();
       self.status = 'berjalan';
-      clearInterval(self.timer); self.timer = setInterval(function () { self.tik(); }, 500);
+      Detak.mulai(function () { self.tik(); });                // tetap tepat waktu walau jendela diminimize
       self.jadwalkanSync(); self.tik(); self.perbaruiUI();
     });
   },
@@ -180,7 +203,7 @@ var Player = {
     Toast.tampil('"' + (m.judul || s.a) + '" dilewati.' + (b ? ' Berikutnya pukul ' + b.jam + '.' : ' Tidak ada jadwal lagi hari ini.'), 'info');
   },
   hentikan: function () {
-    clearInterval(this.timer); clearInterval(this.timerSync); this.timer = this.timerSync = null;
+    Detak.henti(); clearInterval(this.timerSync); this.timerSync = null;
     if (this.sedang) this.catat(this.sedang, 'Gagal', 'Player dihentikan saat memutar');
     this.sedang = null; this.antrean = [];
     if (this.el) { this.el.pause(); this.el.removeAttribute('src'); }
@@ -343,6 +366,7 @@ var Player = {
           '<div class="judul-putar muted" style="font-weight:500">' + 'Siap memutar pengumuman berikutnya' + '</div></section>';
       }
       html += kartuBerikut();
+      html += '<div class="muted kecil" style="text-align:center">' + ikon('info', 'kecil') + ' Jendela ini boleh diminimize, pengumuman tetap berbunyi tepat waktu. <b>Jangan ditutup.</b></div>';
       if (Object.keys(this.gagalUnduh).length) html += '<div class="banner kuning banner-player">' + ikon('triangle-alert') + '<span>' + Object.keys(this.gagalUnduh).length + ' audio gagal diunduh. Dicoba lagi otomatis saat sinkronisasi berikutnya.</span></div>';
       if (this.tanpaWakeLock) html += '<div class="banner biru banner-player">' + ikon('info') + '<span>Matikan mode tidur/hemat daya perangkat ini agar layar tidak mati dan pengumuman tetap berjalan.</span></div>';
     }
