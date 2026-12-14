@@ -62,7 +62,7 @@ function wavSenyap() {
 
 /* ====================== MESIN PLAYER ====================== */
 var Player = {
-  aktif: false, status: 'diam',              // diam | menyiapkan | berjalan | jeda
+  aktif: false, status: 'diam',              // diam | menyiapkan | berjalan
   paket: null, hash: '', manifest: {}, siap: {}, mengunduh: {}, gagalUnduh: {},
   tgl: '', tercatat: {}, antrean: [], sedang: null, url: null, el: null, logQ: [],
   online: navigator.onLine, sinkronTerakhir: 0, sinkronSedang: false, mulaiPada: 0, wakeLock: null, timer: null, timerSync: null, ui: null,
@@ -164,19 +164,20 @@ var Player = {
       self.jadwalkanSync(); self.tik(); self.perbaruiUI();
     });
   },
-  jeda: function () {
-    if (this.status !== 'berjalan') return;
-    this.status = 'jeda';
-    var self = this;
-    this.antrean.forEach(function (s) { self.catat(s, 'Dilewati', 'Player dijeda'); }); this.antrean = [];
-    if (this.sedang) this.el.pause();
+  /* Lewati pengumuman yang sedang berbunyi (mis. bertepatan dengan azan). Player tetap berjalan menunggu jadwal berikutnya.
+   * Slot yang sudah jatuh tempo dan sedang antre di belakangnya ikut dilewati agar tidak langsung berbunyi. */
+  lewati: function () {
+    var s = this.sedang; if (!s) return;
+    var self = this, m = this.manifest[s.a] || {};
+    this.sedang = null;
+    try { this.el.pause(); } catch (e) { }
+    this.catat(s, 'Dilewati', 'Dilewati manual oleh operator');
+    this.antrean.forEach(function (x) { self.catat(x, 'Dilewati', 'Dilewati manual (sedang antre)'); });
+    this.antrean = [];
+    if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
     this.perbaruiUI();
-  },
-  lanjutkan: function () {
-    if (this.status !== 'jeda') return;
-    this.status = 'berjalan';
-    if (this.sedang) { var p = this.el.play(); if (p && p.catch) p.catch(function () { }); }
-    this.tik(); this.perbaruiUI();
+    var b = this.berikutnya();
+    Toast.tampil('"' + (m.judul || s.a) + '" dilewati.' + (b ? ' Berikutnya pukul ' + b.jam + '.' : ' Tidak ada jadwal lagi hari ini.'), 'info');
   },
   hentikan: function () {
     clearInterval(this.timer); clearInterval(this.timerSync); this.timer = this.timerSync = null;
@@ -207,7 +208,6 @@ var Player = {
       if (self.tercatat[s.id]) return;
       var t = Waktu.keMs(self.tgl, s.jam), lewat = kini - t;
       if (lewat < 0) return;
-      if (self.status === 'jeda') return self.catat(s, 'Dilewati', 'Player dijeda');
       if (lewat > toleransi) return self.catat(s, 'Dilewati', self.mulaiPada > t ? 'Player belum berjalan' : 'Terlambat lebih dari toleransi');
       self.tercatat[s.id] = 'A'; self.simpanTercatat(); self.antrean.push(s);
     });
@@ -257,14 +257,14 @@ var Player = {
       '<button class="btn hantu abu" type="button" data-keluar>' + ikon(admin ? 'x' : 'log-out') + '<span class="sembunyi-hp">' + (admin ? 'Tutup' : 'Keluar') + '</span></button></div></header>' +
       '<main class="player-tengah"><div><div class="jam-player" data-jam>--:--:--</div><div class="tgl-player" data-tgl></div></div><div data-area style="display:contents"></div></main>' +
       '<footer class="player-bawah"><div class="volume">' + ikon('volume-1') + '<input type="range" min="0" max="100" step="5" data-vol aria-label="Volume">' + ikon('volume-2') + '<span data-vol-teks style="min-width:44px"></span></div>' +
-      '<button class="btn" type="button" data-jeda hidden></button><button class="btn" type="button" data-panel>' + ikon('calendar') + 'Jadwal hari ini' + ikon('chevron-up', 'kecil') + '</button></footer>' +
+      '<button class="btn" type="button" data-lewati hidden></button><button class="btn" type="button" data-panel>' + ikon('calendar') + 'Jadwal hari ini' + ikon('chevron-up', 'kecil') + '</button></footer>' +
       '<div class="panel-jadwal" data-daftar hidden></div></div>';
     var q = function (s) { return $(s, root); };
-    this.ui = { root: root, jam: q('[data-jam]'), tgl: q('[data-tgl]'), area: q('[data-area]'), online: q('[data-online]'), siap: q('[data-siap]'), jedaBtn: q('[data-jeda]'),
+    this.ui = { root: root, jam: q('[data-jam]'), tgl: q('[data-tgl]'), area: q('[data-area]'), online: q('[data-online]'), siap: q('[data-siap]'), lewatiBtn: q('[data-lewati]'),
       vol: q('[data-vol]'), volTeks: q('[data-vol-teks]'), daftar: q('[data-daftar]'), panelBtn: q('[data-panel]'), kotak: q('[data-player]') };
     this.ui.vol.value = Math.round(this.volume() * 100); this.ui.volTeks.textContent = this.ui.vol.value + '%';
     this.ui.vol.oninput = function () { self.aturVolume(+this.value); self.ui.volTeks.textContent = this.value + '%'; };
-    this.ui.jedaBtn.onclick = function () { if (self.status === 'jeda') self.lanjutkan(); else self.jeda(); };
+    this.ui.lewatiBtn.onclick = function () { self.lewati(); };
     this.ui.panelBtn.onclick = function () { self.ui.daftar.hidden = !self.ui.daftar.hidden; self.gambarDaftar(); };
     q('[data-keluar]').onclick = function () {
       if (admin) { if (self.aktif) self.hentikan(); location.hash = '#/dashboard'; return; }
@@ -301,10 +301,11 @@ var Player = {
     u.online.innerHTML = '<span class="titik ' + (this.online ? 'hijau' : 'kuning') + '"></span>' + (this.online ? 'Online' : 'Offline — tetap memutar');
     u.siap.hidden = !total;
     u.siap.innerHTML = unduh || this._menyiapkan ? ikon('loader-circle', 'kecil putar') + 'Mengunduh ' + nSiap : ikon('circle-check', 'kecil') + nSiap + '<span class="sembunyi-hp"> audio</span> siap';
-    u.kotak.classList.toggle('dijeda', this.status === 'jeda');
-    u.jedaBtn.hidden = !(this.status === 'berjalan' || this.status === 'jeda');
-    u.jedaBtn.innerHTML = this.status === 'jeda' ? ikon('play') + 'Lanjutkan' : ikon('pause') + 'Jeda';
-    u.jedaBtn.className = 'btn' + (this.status === 'jeda' ? ' primer' : '');
+    u.lewatiBtn.hidden = this.status !== 'berjalan';
+    u.lewatiBtn.disabled = !this.sedang;
+    u.lewatiBtn.innerHTML = ikon('skip-forward') + (this.sedang ? 'Lewati pengumuman ini' : 'Lewati');
+    u.lewatiBtn.className = 'btn' + (this.sedang ? ' primer' : '');
+    u.lewatiBtn.title = this.sedang ? 'Hentikan pengumuman ini dan lanjut ke jadwal berikutnya' : 'Aktif saat ada pengumuman yang sedang diputar';
     var b = this.berikutnya(); this._idBerikut = b && b.id;
     var kunciArea = [this.status, this.sedang && this.sedang.id, b && b.id, nSiap, unduh, this.tanpaWakeLock, Object.keys(this.gagalUnduh).length, this.jadwalHari().length].join('|');
     if (kunciArea === this._area) return;
@@ -322,14 +323,13 @@ var Player = {
     } else if (this.status === 'menyiapkan') {
       html = '<button class="tombol-mulai" type="button" disabled aria-label="Menyiapkan">' + ikon('loader-circle', 'putar') + '</button><div class="label-mulai">Menyiapkan audio ' + nSiap + '</div>';
     } else {
-      if (this.status === 'jeda') html += '<div class="banner kuning banner-player">' + ikon('pause') + '<span style="flex:1"><b>Pengumuman dijeda.</b> Slot yang jatuh tempo selama dijeda akan dilewati.</span></div>';
       if (this.sedang) {
         m = this.manifest[this.sedang.a] || {};
-        html += '<section class="kartu kartu-putar"><div class="label-kecil">Sedang diputar ' + pillKategori(m.kategori) + '<span class="gelombang' + (this.status === 'jeda' ? ' diam' : '') + '"><i></i><i></i><i></i><i></i><i></i></span></div>' +
+        html += '<section class="kartu kartu-putar"><div class="label-kecil">Sedang diputar ' + pillKategori(m.kategori) + '<span class="gelombang"><i></i><i></i><i></i><i></i><i></i></span></div>' +
           '<div class="judul-putar">' + esc(m.judul || this.sedang.a) + '</div><div class="bar-putar"><i data-bar></i></div><div class="waktu-putar"><span data-t1>0:00</span><span data-t2>-' + fmtDurasi(m.durasi) + '</span></div></section>';
       } else {
         html += '<section class="kartu kartu-putar"><div class="label-kecil">Menunggu jadwal<span class="gelombang diam"><i></i><i></i><i></i><i></i><i></i></span></div>' +
-          '<div class="judul-putar muted" style="font-weight:500">' + (this.status === 'jeda' ? 'Player dijeda' : 'Siap memutar pengumuman berikutnya') + '</div></section>';
+          '<div class="judul-putar muted" style="font-weight:500">' + 'Siap memutar pengumuman berikutnya' + '</div></section>';
       }
       html += kartuBerikut();
       if (Object.keys(this.gagalUnduh).length) html += '<div class="banner kuning banner-player">' + ikon('triangle-alert') + '<span>' + Object.keys(this.gagalUnduh).length + ' audio gagal diunduh. Dicoba lagi otomatis saat sinkronisasi berikutnya.</span></div>';
