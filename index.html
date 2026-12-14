@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Audio Scheduler Aciro</title>
+  <meta name="description" content="Penjadwalan dan pemutaran otomatis pengumuman Toko Aciro.">
+  <meta name="theme-color" content="#0F766E">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Aciro Audio">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="preload" href="./fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./css/style.css?v=1.0.0">
+  <script defer src="./js/config.js?v=1.0.0"></script>
+  <script defer src="./js/ikon.js?v=1.0.0"></script>
+  <script defer src="./js/inti.js?v=1.0.0"></script>
+  <script defer src="./js/halaman.js?v=1.0.0"></script>
+  <script defer src="./js/player.js?v=1.0.0"></script>
+  <script defer src="./js/app.js?v=1.0.0"></script>
+</head>
+<body>
+  <div id="muat" class="bilah-muat" aria-hidden="true"></div>
+
+  <div id="layar-awal" class="layar-awal" aria-label="Memuat">
+    <div class="logo"><svg class="ikon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></svg></div>
+  </div>
+
+  <main id="login" class="login" hidden>
+    <form id="form-login" class="kartu" novalidate autocomplete="on">
+      <div class="kepala">
+        <div class="logo tint"><svg class="ikon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></div>
+        <h2>Audio Scheduler Aciro</h2>
+        <span class="muted">Masuk untuk mengelola pengumuman toko</span>
+      </div>
+      <div id="l-banner" class="banner biru" hidden></div>
+      <div class="field">
+        <label for="l-user">Username</label>
+        <input class="input" id="l-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="mis. admin">
+      </div>
+      <div class="field">
+        <span class="label" id="l-pin-label">PIN (6 Digit)</span>
+        <div class="pin-kotak" id="pin-kotak" role="group" aria-labelledby="l-pin-label">
+          <input inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="Digit PIN 1">
+          <input inputmode="numeric" pattern="[0-9]*" maxlength="6" aria-label="Digit PIN 2">
+          <input inputmode="numeric" pattern="[0-9]*" maxlength="6" aria-label="Digit PIN 3">
+          <input inputmode="numeric" pattern="[0-9]*" maxlength="6" aria-label="Digit PIN 4">
+          <input inputmode="numeric" pattern="[0-9]*" maxlength="6" aria-label="Digit PIN 5">
+          <input inputmode="numeric" pattern="[0-9]*" maxlength="6" aria-label="Digit PIN 6">
+        </div>
+        <div id="l-galat" class="pesan-galat" role="alert"></div>
+      </div>
+      <button id="l-masuk" class="btn primer penuh" type="submit" style="height:48px">Masuk</button>
+      <button class="btn hantu penuh" type="button" data-pasang hidden>Pasang sebagai aplikasi</button>
+    </form>
+  </main>
+
+  <div id="shell" class="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="logo"><svg class="ikon" aria-hidden="true"><use href="#i-audio-lines"/></svg></span><div><b>Aciro Audio</b><small>Admin Panel</small></div></div>
+      <nav id="nav" class="nav" aria-label="Menu utama"></nav>
+      <div class="kaki">
+        <div id="pengguna-mini" class="pengguna-mini"></div>
+        <a href="#" class="nav-kaki btn hantu abu" style="justify-content:flex-start;height:44px;padding:0 14px" data-pasang hidden><svg class="ikon" aria-hidden="true"><use href="#i-download"/></svg><span>Pasang aplikasi</span></a>
+        <a href="#" id="keluar" class="btn hantu abu" style="justify-content:flex-start;height:44px;padding:0 14px"><svg class="ikon" aria-hidden="true"><use href="#i-log-out"/></svg><span>Keluar</span></a>
+      </div>
+    </aside>
+    <div class="utama">
+      <header class="topbar"><h1 id="judul">Dashboard</h1><div class="jam-chip"><svg class="ikon" aria-hidden="true"><use href="#i-clock"/></svg><span id="jam-teks"></span></div></header>
+      <div id="isi" class="isi"></div>
+    </div>
+    <nav id="bnav" class="bnav" aria-label="Menu bawah"></nav>
+  </div>
+
+  <div id="player-root" hidden></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <noscript><p style="padding:24px">Aktifkan JavaScript untuk memakai Audio Scheduler Aciro.</p></noscript>
+</body>
+</html>
